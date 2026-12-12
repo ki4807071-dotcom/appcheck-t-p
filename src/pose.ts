@@ -12,10 +12,20 @@ export type PoseResult = {
 };
 
 let landmarkerPromise: Promise<PoseLandmarker> | undefined;
+const MEDIAPIPE_VERSION = "0.10.35";
 
 function errorText(error: unknown) {
   if (error instanceof Error) return `${error.name}: ${error.message}`;
   if (typeof error === "string") return error;
+  if (error instanceof Event) {
+    const target = error.target;
+    const url = target instanceof HTMLScriptElement
+      ? target.src
+      : target instanceof HTMLLinkElement
+        ? target.href
+        : "";
+    return `Browser ${error.type} event${url ? ` for ${url}` : ""}`;
+  }
   try {
     return JSON.stringify(error) ?? String(error);
   } catch {
@@ -25,7 +35,7 @@ function errorText(error: unknown) {
 
 async function createPoseLandmarker() {
   const vision = await FilesetResolver.forVisionTasks(
-    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
+    `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`,
   );
   const options = {
     baseOptions: {
