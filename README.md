@@ -16,7 +16,7 @@ If camera startup fails in the Windows app, enable both **Camera access** and **
 ## Features
 
 - Weekday/time schedules with editable set duration, rest, set count, progressive suggestions, and reminders.
-- Side-view pose tracking, five-point skeleton overlay, smoothed hip-angle guidance, valid-time tracking, optional voice cues, and set/rest transitions.
+- Side-view pose tracking, a live body-frame guide with labeled shoulder/hip/knee markers, smoothed hip-angle guidance, valid-time tracking, optional voice cues, and set/rest transitions.
 - Local session history with form score and current/longest streak; configurable weekly streak-freeze days.
 - PWA install metadata and a service worker that can display incoming Web Push messages.
 

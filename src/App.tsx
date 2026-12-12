@@ -462,6 +462,11 @@ function WorkoutView({ schedule, preferences, onBack, onSave, onVoiceChange }: {
             result.error = result.good ? null : average < 145 ? "high" : "sag";
           }
           setPose(result);
+          const canvas = canvasRef.current;
+          if (canvas && video.videoWidth && video.videoHeight) {
+            if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth;
+            if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight;
+          }
           drawSkeleton(canvasRef.current, result.landmarks, result.good);
           if (result.good) {
             goodSinceRef.current ??= now;
@@ -595,7 +600,7 @@ function WorkoutView({ schedule, preferences, onBack, onSave, onVoiceChange }: {
         {phase === "done" && <div className="complete-overlay"><span><Check size={25} /></span><b>You did it.</b><small>A strong moment, well spent.</small></div>}
       </div>
       {cameraError && <p className="permission-note">{cameraError}</p>}
-      <p className="camera-hint"><span className="hint-dot" />Side-on view · camera at floor level</p>
+      <p className="camera-hint"><span className="hint-dot" />Body frame · S shoulder · H hip · K knee · side-on view</p>
       <div className="timer-panel">
         <div className="timer-primary"><span>{phase === "rest" ? "REST" : phase === "waiting" ? "VALID HOLD" : "HOLD TIME"}</span><strong>{formatTime(phase === "rest" ? Math.ceil(restSeconds) : phase === "waiting" ? goodSeconds : Math.floor(holdSeconds))}</strong></div>
         <div className="timer-divider" />
@@ -615,33 +620,96 @@ function drawSkeleton(canvas: HTMLCanvasElement | null, landmarks: NormalizedLan
   context.clearRect(0, 0, canvas.width, canvas.height);
   if (!landmarks) return;
   const visibilityThreshold = 0.45;
-  const candidates = [[11, 13, 23, 25, 27], [12, 14, 24, 26, 28]];
+  const candidates = [
+    { shoulder: 11, elbow: 13, wrist: 15, hip: 23, knee: 25, ankle: 27, foot: 31 },
+    { shoulder: 12, elbow: 14, wrist: 16, hip: 24, knee: 26, ankle: 28, foot: 32 },
+  ];
   const side = candidates.reduce((best, current) => {
-    const score = (values: number[]) => values.reduce((sum, index) => sum + (landmarks[index]?.visibility ?? 0), 0);
+    const score = (candidate: typeof current) =>
+      [candidate.shoulder, candidate.elbow, candidate.hip, candidate.knee, candidate.ankle]
+        .reduce((sum, index) => sum + (landmarks[index]?.visibility ?? 0), 0);
     return score(current) > score(best) ? current : best;
   }, candidates[0]);
-  const points = side.map((index) => landmarks[index]);
-  if (points.some((point) => !point || (point.visibility ?? 0) < visibilityThreshold)) return;
+  const visible = (index: number) => {
+    const point = landmarks[index];
+    return point && (point.visibility ?? 0) >= visibilityThreshold ? point : null;
+  };
+  const point = (index: number) => {
+    const landmark = landmarks[index];
+    return landmark ? { x: landmark.x * canvas.width, y: landmark.y * canvas.height } : null;
+  };
+  const framePoints = [
+    side.shoulder,
+    side.elbow,
+    side.wrist,
+    side.hip,
+    side.knee,
+    side.ankle,
+    side.foot,
+  ].flatMap((index) => {
+    const landmark = visible(index);
+    return landmark ? [{ x: landmark.x * canvas.width, y: landmark.y * canvas.height }] : [];
+  });
+  if (framePoints.length < 3) return;
+
   const color = good ? "#8bb286" : "#e4a77b";
-  context.lineWidth = 7;
+  const xs = framePoints.map((item) => item.x);
+  const ys = framePoints.map((item) => item.y);
+  const margin = Math.max(20, Math.min(canvas.width, canvas.height) * 0.045);
+  const left = Math.max(8, Math.min(...xs) - margin);
+  const top = Math.max(8, Math.min(...ys) - margin);
+  const right = Math.min(canvas.width - 8, Math.max(...xs) + margin);
+  const bottom = Math.min(canvas.height - 8, Math.max(...ys) + margin);
+
+  context.fillStyle = good ? "rgba(139, 178, 134, 0.06)" : "rgba(228, 167, 123, 0.06)";
+  context.fillRect(left, top, right - left, bottom - top);
+  context.strokeStyle = color;
+  context.lineWidth = 3;
+  context.setLineDash([10, 8]);
+  context.strokeRect(left, top, right - left, bottom - top);
+  context.setLineDash([]);
+
+  context.lineWidth = 5;
   context.lineCap = "round";
   context.lineJoin = "round";
   context.strokeStyle = color;
-  context.beginPath();
-  [0, 2, 3].forEach((pointIndex, index) => {
-    const point = points[pointIndex]!;
-    if (index === 0) context.moveTo(point.x * canvas.width, point.y * canvas.height);
-    else context.lineTo(point.x * canvas.width, point.y * canvas.height);
+  [
+    [side.shoulder, side.elbow],
+    [side.elbow, side.wrist],
+    [side.shoulder, side.hip],
+    [side.hip, side.knee],
+    [side.knee, side.ankle],
+    [side.ankle, side.foot],
+  ].forEach(([from, to]) => {
+    if (!visible(from) || !visible(to)) return;
+    const start = point(from);
+    const end = point(to);
+    if (!start || !end) return;
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    context.lineTo(end.x, end.y);
+    context.stroke();
   });
-  context.stroke();
-  [points[0], points[2], points[3]].forEach((point) => {
+
+  [
+    { index: side.shoulder, label: "S" },
+    { index: side.hip, label: "H" },
+    { index: side.knee, label: "K" },
+  ].forEach(({ index, label }) => {
+    const joint = point(index);
+    if (!joint || !visible(index)) return;
     context.beginPath();
     context.fillStyle = color;
-    context.arc(point!.x * canvas.width, point!.y * canvas.height, 10, 0, Math.PI * 2);
+    context.arc(joint.x, joint.y, 13, 0, Math.PI * 2);
     context.fill();
     context.strokeStyle = "rgba(255,255,255,.9)";
-    context.lineWidth = 3;
+    context.lineWidth = 2;
     context.stroke();
+    context.fillStyle = "#243027";
+    context.font = "700 12px sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(label, joint.x, joint.y);
   });
 }
 

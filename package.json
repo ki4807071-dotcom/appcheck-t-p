@@ -1,7 +1,7 @@
 {
   "name": "plankly",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "A calm, private plank training companion.",
   "type": "module",
   "main": "electron/main.cjs",
