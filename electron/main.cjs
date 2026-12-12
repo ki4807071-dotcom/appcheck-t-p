@@ -32,6 +32,9 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === "media" || permission === "notifications");
   });
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    return permission === "media" || permission === "notifications";
+  });
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

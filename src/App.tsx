@@ -55,6 +55,43 @@ function formatTime(seconds: number) {
   return `${mins}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+function startupErrorMessage(error: unknown, step: "camera" | "preview" | "pose") {
+  const detail = error instanceof Error
+    ? `${error.name}: ${error.message}`
+    : typeof error === "string"
+      ? error
+      : (() => {
+          try {
+            return JSON.stringify(error) ?? String(error);
+          } catch {
+            return String(error);
+          }
+        })();
+  const name = error && typeof error === "object" && "name" in error
+    ? String(error.name)
+    : "";
+
+  if (step === "camera" && name === "NotAllowedError") {
+    const help = window.location.protocol === "file:"
+      ? "Enable Camera access and Let desktop apps access your camera in Windows Settings > Privacy & security > Camera."
+      : "Allow camera access for this site in your browser settings.";
+    return `Camera permission was denied. ${help} (${detail})`;
+  }
+  if (step === "camera" && name === "NotFoundError") {
+    return `No camera was found. Connect or enable a camera, then retry. (${detail})`;
+  }
+  if (step === "camera" && name === "NotReadableError") {
+    return `The camera is busy or unavailable. Close other apps using it, then retry. (${detail})`;
+  }
+  if (step === "pose") {
+    return `The pose tracker could not load. Check your internet connection and retry. (${detail})`;
+  }
+  if (step === "preview") {
+    return `The camera opened, but its preview could not start. Retry or check camera permissions. (${detail})`;
+  }
+  return `Camera setup failed. Check camera permissions and device availability, then retry. (${detail})`;
+}
+
 function notify(title: string, body: string) {
   if (Notification.permission === "granted") {
     const options = {
@@ -352,19 +389,27 @@ function WorkoutView({ schedule, preferences, onBack, onSave, onVoiceChange }: {
   const errorCueRef = useRef(false);
   const [muted, setMuted] = useState(!preferences.voice);
   const [cameraError, setCameraError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function setup() {
+      let step: "camera" | "preview" | "pose" = "camera";
       try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access requires HTTPS or localhost.");
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error(
+            `Camera API unavailable for ${window.location.protocol} (secure context: ${window.isSecureContext}).`,
+          );
+        }
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
         if (cancelled) { stream.getTracks().forEach((track) => track.stop()); return; }
         streamRef.current = stream;
+        step = "preview";
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
+        step = "pose";
         const landmarker = await getPoseLandmarker();
         if (cancelled) return;
         landmarkerRef.current = landmarker;
@@ -372,7 +417,11 @@ function WorkoutView({ schedule, preferences, onBack, onSave, onVoiceChange }: {
         setMessage("Position your camera at floor level, side-on to your body.");
       } catch (error) {
         if (cancelled) return;
-        const text = error instanceof Error ? error.message : "Camera or pose model could not start.";
+        console.error(`Plankly ${step} startup failed`, error);
+        const text = startupErrorMessage(error, step);
+        streamRef.current?.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+        if (videoRef.current) videoRef.current.srcObject = null;
         setCameraError(text);
         setStatus("error");
         setMessage(text);
@@ -384,7 +433,7 @@ function WorkoutView({ schedule, preferences, onBack, onSave, onVoiceChange }: {
       streamRef.current?.getTracks().forEach((track) => track.stop());
       if (animationRef.current !== null) cancelAnimationFrame(animationRef.current);
     };
-  }, []);
+  }, [retryCount]);
 
   const speak = useCallback((text: string) => {
     if (muted || !("speechSynthesis" in window)) return;
@@ -540,7 +589,7 @@ function WorkoutView({ schedule, preferences, onBack, onSave, onVoiceChange }: {
       <div className={`camera-frame ${overlayTone}`}>
         <video ref={videoRef} className="camera-video" playsInline muted />
         <canvas ref={canvasRef} className="pose-canvas" width="1280" height="720" />
-        {status !== "ready" && <div className="camera-placeholder"><div className="camera-loader">{status === "error" ? <X size={23} /> : <Activity size={25} />}</div><b>{status === "error" ? "Camera unavailable" : "Getting things ready"}</b><span>{message}</span>{status === "error" && <button className="secondary-button" onClick={onBack}>Return home</button>}</div>}
+        {status !== "ready" && <div className="camera-placeholder"><div className="camera-loader">{status === "error" ? <X size={23} /> : <Activity size={25} />}</div><b>{status === "error" ? "Camera unavailable" : "Getting things ready"}</b><span>{message}</span>{status === "error" && <><button className="secondary-button" onClick={() => { setCameraError(""); setMessage("Retrying camera and pose setup…"); setStatus("loading"); setRetryCount((count) => count + 1); }}>Try again</button><button className="secondary-button" onClick={onBack}>Return home</button></>}</div>}
         {status === "ready" && <div className={`form-banner ${overlayTone}`}><span className="banner-dot" />{banner}</div>}
         {status === "ready" && pose.angle !== null && <span className="angle-label">{Math.round(smoothAngle ?? pose.angle)}°</span>}
         {phase === "done" && <div className="complete-overlay"><span><Check size={25} /></span><b>You did it.</b><small>A strong moment, well spent.</small></div>}

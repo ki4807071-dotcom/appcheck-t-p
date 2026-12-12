@@ -13,32 +13,56 @@ export type PoseResult = {
 
 let landmarkerPromise: Promise<PoseLandmarker> | undefined;
 
-export function getPoseLandmarker() {
-  landmarkerPromise ??= (async () => {
-    const vision = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
-    );
-    const options = {
-      baseOptions: {
-        modelAssetPath:
-          "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-      },
-      runningMode: "VIDEO" as const,
-      numPoses: 1,
-    };
+function errorText(error: unknown) {
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  if (typeof error === "string") return error;
+  try {
+    return JSON.stringify(error) ?? String(error);
+  } catch {
+    return String(error);
+  }
+}
+
+async function createPoseLandmarker() {
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm",
+  );
+  const options = {
+    baseOptions: {
+      modelAssetPath:
+        "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+    },
+    runningMode: "VIDEO" as const,
+    numPoses: 1,
+  };
+  try {
+    return await PoseLandmarker.createFromOptions(vision, {
+      ...options,
+      baseOptions: { ...options.baseOptions, delegate: "GPU" },
+    });
+  } catch (gpuError) {
+    console.warn("GPU pose delegate unavailable; falling back to CPU", gpuError);
     try {
       return await PoseLandmarker.createFromOptions(vision, {
         ...options,
-        baseOptions: { ...options.baseOptions, delegate: "GPU" },
-      });
-    } catch (gpuError) {
-      console.warn("GPU pose delegate unavailable; falling back to CPU", gpuError);
-      return PoseLandmarker.createFromOptions(vision, {
-        ...options,
         baseOptions: { ...options.baseOptions, delegate: "CPU" },
       });
+    } catch (cpuError) {
+      throw new Error(
+        `Pose tracker initialization failed. GPU: ${errorText(gpuError)}; CPU: ${errorText(cpuError)}`,
+        { cause: cpuError },
+      );
     }
-  })();
+  }
+}
+
+export function getPoseLandmarker() {
+  if (!landmarkerPromise) {
+    landmarkerPromise = createPoseLandmarker().catch((error: unknown) => {
+      landmarkerPromise = undefined;
+      throw error;
+    });
+  }
   return landmarkerPromise;
 }
 

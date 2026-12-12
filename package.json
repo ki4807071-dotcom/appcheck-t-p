@@ -1,7 +1,7 @@
 {
   "name": "plankly",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A calm, private plank training companion.",
   "type": "module",
   "main": "electron/main.cjs",
@@ -42,7 +42,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },

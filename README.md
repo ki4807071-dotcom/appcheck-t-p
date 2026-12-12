@@ -11,6 +11,8 @@ A local-first plank training PWA built with React, TypeScript, Vite, and MediaPi
 
 Camera access requires `localhost` or HTTPS. The first camera session downloads the MediaPipe pose model and runtime; thereafter inference is performed on-device. No camera frames are sent to a server.
 
+If camera startup fails in the Windows app, enable both **Camera access** and **Let desktop apps access your camera** in Windows **Settings → Privacy & security → Camera**. The workout screen now reports which startup step failed and includes a retry action.
+
 ## Features
 
 - Weekday/time schedules with editable set duration, rest, set count, progressive suggestions, and reminders.
